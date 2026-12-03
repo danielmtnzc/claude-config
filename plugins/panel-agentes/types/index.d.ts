@@ -98,6 +98,13 @@ export type PeriodoConsumo = {
 export type ResumenConsumo = {
   dias: PeriodoConsumo[]
   semanas: PeriodoConsumo[]
+  /** Medias por respuesta, normal frente a ahorro. */
+  comparaciones: {
+    agente: string
+    modelo: string
+    normal: { respuestas: number; salida: number; entrada: number; lectura: number; coste: number }
+    ahorro: { respuestas: number; salida: number; entrada: number; lectura: number; coste: number }
+  }[]
   /** Carpeta donde están los archivos de registro. */
   carpeta: string
   /** Cuándo se calculó, en milisegundos. */

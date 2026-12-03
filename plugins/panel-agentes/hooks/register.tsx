@@ -4,11 +4,14 @@ import type { ElementConstructor, EngineInterface, Register, SvgProps } from 'cl
 import type { AgentRow, AgentStep, Instantanea, Limites, PeriodoConsumo, PlanState, PrincipalState, ResumenConsumo } from '../types'
 import {
   CABECERA,
+  comparar,
   costeDe,
   costeDesde,
+  diferencia,
   fechaLocal,
   lineaCsv,
   mesesRecientes,
+  MIN_RESPUESTAS,
   pctTexto,
   repartoPct,
   resumir,
@@ -45,7 +48,7 @@ const principal = atom(
   { shape: 'principal-1' },
 )
 const resumen = atom({ plugin: 'panel-agentes', key: 'resumen' } as const, null, {
-  shape: 'resumen-1',
+  shape: 'resumen-2',
 })
 
 // Estado del registro de consumo (se recalcula en cada carga del módulo).
@@ -230,6 +233,21 @@ async function cargarPrecios($: EngineInterface): Promise<void> {
   }
 }
 
+/** El modo (ahorro o normal) que el plugin reparto fijó para este chat; vacío si no se sabe. */
+async function modoActual($: EngineInterface): Promise<string> {
+  try {
+    const dir = await carpetaConsumo($)
+    const sep = dir.includes('\\') ? '\\' : '/'
+    const path = `${dir}${sep}modos.json`
+    if (!(await $.fs.exists(path))) return ''
+    const mapa = JSON.parse((await $.fs.read(path)) as string) as Record<string, string>
+
+    return mapa[await $.session.id()] ?? ''
+  } catch {
+    return ''
+  }
+}
+
 /** Añade una línea al CSV del mes. Va en cola para no pisar escrituras. */
 function anotar($: EngineInterface, mes: string, linea: string): Promise<void> {
   cola = cola
@@ -237,6 +255,8 @@ function anotar($: EngineInterface, mes: string, linea: string): Promise<void> {
       const path = rutaMes(await carpetaConsumo($), mes)
       let previo = (await $.fs.exists(path)) ? ((await $.fs.read(path)) as string) : ''
       if (previo === '') previo = `\uFEFF${CABECERA}\n`
+      // Un archivo de una versión anterior gana la columna nueva en la cabecera.
+      previo = previo.replace(/limite_semanal_pct(?=\r?\n)/, 'limite_semanal_pct;modo')
       if (!previo.endsWith('\n')) previo += '\n'
       await $.fs.write(path, `${previo}${linea}\n`)
     })
@@ -276,7 +296,7 @@ async function calcularResumen($: EngineInterface): Promise<void> {
     }
   }
   const r = resumir(textos, t, offsetMin)
-  const nuevo: ResumenConsumo = { ...r, carpeta: dir, calculado: t }
+  const nuevo: ResumenConsumo = { ...r, comparaciones: comparar(textos), carpeta: dir, calculado: t }
   await update($, resumen, () => nuevo)
 }
 
@@ -315,10 +335,11 @@ async function registrar($: EngineInterface, agentId: string | undefined, u: Tok
   const equipo = (await $.env.get('COMPUTERNAME')) ?? (await $.env.get('HOSTNAME')) ?? ''
   const proyecto = base(await $.session.root())
   const lim = await read($, limites)
+  const modo = await modoActual($)
   await anotar(
     $,
     mes,
-    lineaCsv({ fecha, hora, equipo, proyecto, agente, modelo: u.model, tokens, coste, limite: lim.semana }),
+    lineaCsv({ fecha, hora, equipo, proyecto, agente, modelo: u.model, tokens, coste, limite: lim.semana, modo }),
   )
   if (agentId === undefined) await calibrar($, lim, t)
   await guardar($)
@@ -1125,6 +1146,32 @@ export const register: Register = on => {
 
     const reinicio = lim.semanaReinicio ? fechaLocal(Date.parse(lim.semanaReinicio), offsetMin) : undefined
 
+    const miles = (n: number) => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.')
+
+    const comparacion = (c: ResumenConsumo['comparaciones'][number]) => {
+      const pocos = c.normal.respuestas < MIN_RESPUESTAS || c.ahorro.respuestas < MIN_RESPUESTAS
+      const fila = (nombre: string, a: number, b: number, texto: (n: number) => string) => (
+        <Text color={C.dim} size="caption">
+          {`${nombre}: ${texto(a)} → ${texto(b)}  ${diferencia(a, b)}`}
+        </Text>
+      )
+      const semana = (coste: number) => pctDeCoste(coste, lim) ?? '?'
+
+      return (
+        <Box key={`c-${c.agente}-${c.modelo}`} flexDirection="column" marginTop={1}>
+          <Text weight="bold">{`${c.agente} · ${c.modelo}`}</Text>
+          <Text color={C.dim} size="caption">
+            {`Respuestas: ${c.normal.respuestas} normal · ${c.ahorro.respuestas} ahorro`}
+          </Text>
+          {pocos && <Text color={C.dim}>{`Pocos datos (mínimo ${MIN_RESPUESTAS} por modo).`}</Text>}
+          {!pocos && fila('Salida', c.normal.salida, c.ahorro.salida, miles)}
+          {!pocos && fila('Entrada + escritura de caché', c.normal.entrada, c.ahorro.entrada, miles)}
+          {!pocos && fila('Lectura de caché', c.normal.lectura, c.ahorro.lectura, miles)}
+          {!pocos && fila('Límite semanal', c.normal.coste, c.ahorro.coste, semana)}
+        </Box>
+      )
+    }
+
     return (
       <Box flexDirection="column" width={width}>
         <Text weight="bold" size="heading">
@@ -1156,6 +1203,9 @@ export const register: Register = on => {
             <Text color={C.dim}>Se apunta solo al terminar cada respuesta y cada subagente.</Text>
           </Box>
         )}
+
+        {r !== null && r.comparaciones.length > 0 && section('Normal → ahorro (media por respuesta)')}
+        {r !== null && r.comparaciones.map(comparacion)}
 
         {r !== null && r.dias.length > 0 && section('Últimos 14 días')}
         {r !== null && r.dias.map((p, i) => periodo(p, 'd-' + i))}

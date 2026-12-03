@@ -1,5 +1,7 @@
 # reparto
 
+**Modo ahorro** (`ahorro.md`): activado por defecto. `/ahorro-off` y `/ahorro-on` lo cambian para los chats nuevos o tras `/clear`.
+
 Reparto del trabajo de Claude Code pensado para gastar poco uso. Todo en un plugin:
 
 - **Reglas** (`reglas.md`): se añaden a las instrucciones de cada chat, como si estuvieran en tu `~/.claude/CLAUDE.md`. La sesión principal (Sonnet) hace el trabajo y solo delega en dos agentes. Incluyen la entrevista breve antes de las peticiones grandes, la documentación de proyectos (índice + secciones), el registro de bugs resueltos y el reparto para Flutter. Para cambiarlas, edita `reglas.md` en el repositorio y actualiza el plugin.

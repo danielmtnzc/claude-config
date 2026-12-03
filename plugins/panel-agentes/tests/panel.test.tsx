@@ -198,12 +198,12 @@ test('cada turno deja una línea en el CSV del mes, con coste y límite', async 
   expect(csv).toBeDefined()
   const lineas = (csv ?? '').replace(/^﻿/, '').trim().split('\n')
   expect(lineas[0]).toBe(
-    'fecha;hora;equipo;proyecto;agente;modelo;entrada;salida;cache_escritura;cache_lectura;coste_usd;limite_semanal_pct',
+    'fecha;hora;equipo;proyecto;agente;modelo;entrada;salida;cache_escritura;cache_lectura;coste_usd;limite_semanal_pct;modo',
   )
   // Sonnet: 100000*2 + 50000*10 + 1000000*0,1 = 800000 / 1e6 = 0,8 $; hora local UTC+1.
-  expect(lineas[1]).toBe('2026-11-09;11:30;portatil;mi-app;principal;claude-sonnet-5-5;100000;50000;0;1000000;0,8000;42,5')
+  expect(lineas[1]).toBe('2026-11-09;11:30;portatil;mi-app;principal;claude-sonnet-5-5;100000;50000;0;1000000;0,8000;42,5;')
   // Opus: 100000*4 + 50000*20 + 1000000*0,2 = 1,6 $.
-  expect(lineas[2]).toBe('2026-11-09;11:30;portatil;mi-app;experto;claude-opus-5-5;100000;50000;0;1000000;1,6000;42,5')
+  expect(lineas[2]).toBe('2026-11-09;11:30;portatil;mi-app;experto;claude-opus-5-5;100000;50000;0;1000000;1,6000;42,5;')
 
   // El panel muestra el límite y lo que costó el experto.
   for (const surface of ['terminal', 'desktop'] as const) {

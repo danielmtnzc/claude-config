@@ -23,6 +23,8 @@ El panel se abre solo al empezar cada sesión; si lo cierras, el comando `/agent
 
 Los precios de `precios.json` solo sirven para repartir el porcentaje entre agentes y modelos; el CSV sigue guardando el coste estimado por si lo quieres en Excel.
 
+- En `/consumo`, **Normal → ahorro** compara las medias por respuesta (tokens y porcentaje estimado del límite semanal) por agente y modelo, con 20 respuestas por modo como mínimo. Es una comparación entre tareas distintas, no una medida exacta del ahorro.
+
 ## Al cambiar de chat
 
 La lista de agentes, el plan y la tarjeta principal de cada chat se guardan al cerrarlo o al hacer `/clear`, y se recuperan al volver a abrir ese chat. Tras un `/clear` el panel empieza vacío para el chat nuevo.

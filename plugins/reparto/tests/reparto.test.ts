@@ -84,11 +84,11 @@ test('añade las reglas de reparto delante de las instrucciones del usuario', as
 })
 
 test('sin ningún CLAUDE.md, las reglas van como bloque propio', async ($, on) => {
-  on('fs.read', () => ({ value: '# Reparto del trabajo' }))
+  on('fs.read', (_, e) => ({ value: e.path.endsWith('ahorro.md') ? 'ahorro' : '# Reparto del trabajo' }))
   on('prompt.context', () => ({ blocks: [{ name: 'currentDate', text: 'hoy' }] }))
 
   const r = await $.prompt.context({ blocks: [] })
   expect(r.blocks.map(b => b.name)).toEqual(['currentDate', 'reparto'])
-  expect(r.blocks[1]?.text).toBe('# Reparto del trabajo')
+  expect(r.blocks[1]?.text).toBe('# Reparto del trabajo\n\nahorro')
 })
 

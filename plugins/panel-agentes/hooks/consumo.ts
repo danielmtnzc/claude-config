@@ -21,7 +21,7 @@ export type Tokens = {
 }
 
 export const CABECERA =
-  'fecha;hora;equipo;proyecto;agente;modelo;entrada;salida;cache_escritura;cache_lectura;coste_usd;limite_semanal_pct'
+  'fecha;hora;equipo;proyecto;agente;modelo;entrada;salida;cache_escritura;cache_lectura;coste_usd;limite_semanal_pct;modo'
 
 const DIAS = ['do', 'lu', 'ma', 'mi', 'ju', 'vi', 'sá']
 const DIA_MS = 86_400_000
@@ -88,6 +88,7 @@ export function lineaCsv(f: {
   tokens: Tokens
   coste: number | undefined
   limite: number | undefined
+  modo?: string
 }): string {
   return [
     f.fecha,
@@ -102,6 +103,7 @@ export function lineaCsv(f: {
     f.tokens.cache_read_input_tokens,
     f.coste === undefined ? '' : decimal(f.coste),
     f.limite === undefined ? '' : decimal(f.limite, 1),
+    limpio(f.modo ?? ''),
   ].join(';')
 }
 
@@ -221,4 +223,61 @@ export function pctTexto(n: number): string {
 /** La parte de un periodo (en puntos del límite semanal) que se lleva cada agente. */
 export function repartoPct(p: PeriodoConsumo, agente: string): number {
   return p.total > 0 ? (p.pct * (p.porAgente[agente] ?? 0)) / p.total : 0
+}
+
+/** Medias por respuesta de un modo. */
+export type Medias = { respuestas: number; salida: number; entrada: number; lectura: number; coste: number }
+
+export type Comparacion = { agente: string; modelo: string; normal: Medias; ahorro: Medias }
+
+/** Con menos respuestas que estas por modo no se muestra diferencia. */
+export const MIN_RESPUESTAS = 20
+
+function vacias(): Medias {
+  return { respuestas: 0, salida: 0, entrada: 0, lectura: 0, coste: 0 }
+}
+
+/** Medias normal frente a ahorro por agente y modelo. Las líneas sin modo no cuentan. */
+export function comparar(textos: string[]): Comparacion[] {
+  const grupos = new Map<string, Comparacion>()
+  for (const texto of textos) {
+    for (const raw of texto.split(/\r?\n/)) {
+      const c = raw.split(';')
+      const modo = c[12]
+      if (modo !== 'normal' && modo !== 'ahorro') continue
+      const agente = grupo(c[4] ?? '')
+      const modelo = modeloCorto(c[5])
+      const clave = `${agente} ${modelo}`
+      const g = grupos.get(clave) ?? { agente, modelo, normal: vacias(), ahorro: vacias() }
+      grupos.set(clave, g)
+      const m = g[modo]
+      m.respuestas += 1
+      m.entrada += (numero(c[6]) ?? 0) + (numero(c[8]) ?? 0)
+      m.salida += numero(c[7]) ?? 0
+      m.lectura += numero(c[9]) ?? 0
+      m.coste += numero(c[10]) ?? 0
+    }
+  }
+  const media = (m: Medias) => {
+    const n = m.respuestas || 1
+    m.salida /= n
+    m.entrada /= n
+    m.lectura /= n
+    m.coste /= n
+  }
+  const lista = [...grupos.values()]
+  for (const g of lista) {
+    media(g.normal)
+    media(g.ahorro)
+  }
+
+  return lista.sort((a, b) => `${a.agente} ${a.modelo}`.localeCompare(`${b.agente} ${b.modelo}`))
+}
+
+/** "−21%" o "+5%"; "—" si no hay con qué comparar. */
+export function diferencia(normal: number, ahorro: number): string {
+  if (normal <= 0) return '—'
+  const d = Math.round(((ahorro - normal) / normal) * 100)
+
+  return d > 0 ? `+${d}%` : d < 0 ? `−${-d}%` : '0%'
 }

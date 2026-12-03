@@ -27,18 +27,96 @@ export function errores(salida: string): string[] {
     .map(l => l.trim())
 }
 
+type Modo = 'ahorro' | 'normal'
+
+/** Sesiones de las que se recuerda el modo. */
+const MAX_SESIONES = 200
+
+/** Carpeta compartida con panel-agentes: ~/.claude/consumo. */
+async function carpeta($: EngineInterface): Promise<{ dir: string; sep: string }> {
+  const isWindows = (await $.env.get('OS')) === 'Windows_NT'
+  const home = isWindows
+    ? ((await $.env.get('USERPROFILE')) ?? (await $.env.get('HOME')))
+    : ((await $.env.get('HOME')) ?? (await $.env.get('USERPROFILE')))
+  const sep = isWindows ? '\\' : '/'
+
+  return { dir: `${home ?? '.'}${sep}.claude${sep}consumo`, sep }
+}
+
+async function leer($: EngineInterface, path: string): Promise<string> {
+  return (await $.fs.exists(path)) ? ((await $.fs.read(path)) as string) : ''
+}
+
+/**
+ * El modo de este chat. Se fija la primera vez y se apunta en modos.json, para
+ * que el panel de consumo sepa con qué reglas se hizo cada respuesta.
+ */
+async function modoSesion($: EngineInterface): Promise<Modo> {
+  try {
+    const { dir, sep } = await carpeta($)
+    const id = await $.session.id()
+    const path = `${dir}${sep}modos.json`
+    let mapa: Record<string, Modo> = {}
+    try {
+      mapa = JSON.parse((await leer($, path)) || '{}') as Record<string, Modo>
+    } catch {
+      // Un archivo dañado se vuelve a crear.
+    }
+    const fijado = mapa[id]
+    if (fijado) return fijado
+    const elegido = (await leer($, `${dir}${sep}modo.txt`)).trim()
+    const modo: Modo = elegido === 'normal' ? 'normal' : 'ahorro'
+    const entradas = [...Object.entries(mapa), [id, modo] as const].slice(-MAX_SESIONES)
+    await $.fs.write(path, JSON.stringify(Object.fromEntries(entradas)))
+
+    return modo
+  } catch {
+    // Sin poder leer ni apuntar el modo, vale el de por defecto.
+    return 'ahorro'
+  }
+}
+
+/** Guarda el modo para los chats nuevos. */
+async function elegir($: EngineInterface, modo: Modo): Promise<{ text: string }> {
+  const { dir, sep } = await carpeta($)
+  await $.fs.write(`${dir}${sep}modo.txt`, modo)
+
+  return {
+    text: `Modo ${modo} guardado. Se aplica en un chat nuevo o tras /clear; este chat no cambia.`,
+  }
+}
+
 /** Las reglas de reparto, como si fueran un CLAUDE.md del usuario. */
 async function reglas($: EngineInterface): Promise<{ path: string; content: string } | undefined> {
   const sep = $.plugin.root.includes('\\') ? '\\' : '/'
   const path = `${$.plugin.root}${sep}reglas.md`
   try {
-    return { path, content: (await $.fs.read(path)) as string }
+    let content = (await $.fs.read(path)) as string
+    if ((await modoSesion($)) === 'ahorro') {
+      try {
+        content += `\n\n${(await $.fs.read(`${$.plugin.root}${sep}ahorro.md`)) as string}`
+      } catch {
+        // Sin ahorro.md quedan las reglas de reparto.
+      }
+    }
+
+    return { path, content }
   } catch {
     return undefined
   }
 }
 
 export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await $.command.register({ name: 'ahorro-on', description: 'Activa el modo ahorro en los chats nuevos' })
+    await $.command.register({ name: 'ahorro-off', description: 'Desactiva el modo ahorro en los chats nuevos' })
+
+    return next(e)
+  })
+
+  on('command.run', { command: 'ahorro-on' }, async $ => elegir($, 'ahorro'))
+  on('command.run', { command: 'ahorro-off' }, async $ => elegir($, 'normal'))
+
   // Reglas de reparto: se añaden a las instrucciones del usuario (las de
   // ~/.claude/CLAUDE.md), al principio, igual que antes hacía el instalador.
   on('prompt.context', async ($, e, next) => {
